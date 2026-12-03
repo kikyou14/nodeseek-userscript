@@ -203,75 +203,115 @@ const SIMPLIFIED_TO_TRADITIONAL = {
     '涝': '澇', '洪': '洪', '涛': '濤', '浪': '浪', '潮': '潮', '汐': '汐', '流': '流', '急': '急', '缓': '緩', '静': '靜'
 };
 
-// 简体转繁体函数
+// Precomputed character conversion tables (built once at module load)
+const NON_ASCII_RE = /[^\x00-\x7f]/;
+const SIMPLIFIED_TO_TRADITIONAL_MAP = Object.create(null);
+const TRADITIONAL_TO_SIMPLIFIED_MAP = Object.create(null);
+
+Object.keys(SIMPLIFIED_TO_TRADITIONAL).forEach(simp => {
+    const trad = SIMPLIFIED_TO_TRADITIONAL[simp];
+    if (trad && trad !== simp) {
+        SIMPLIFIED_TO_TRADITIONAL_MAP[simp] = trad;
+        TRADITIONAL_TO_SIMPLIFIED_MAP[trad] = simp;
+    }
+});
+// Additional common traditional-to-simplified mappings
+TRADITIONAL_TO_SIMPLIFIED_MAP['靈'] = '灵';
+
+function convertWithCharMap(text, charMap) {
+    if (!text) return '';
+    const str = String(text);
+    if (!NON_ASCII_RE.test(str)) return str;
+
+    let out = '';
+    let lastCopied = 0;
+    for (let i = 0; i < str.length; i++) {
+        const ch = str[i];
+        const mapped = charMap[ch];
+        if (mapped) {
+            if (i > lastCopied) {
+                out += str.slice(lastCopied, i);
+            }
+            out += mapped;
+            lastCopied = i + 1;
+        }
+    }
+    if (lastCopied === 0) return str;
+    if (lastCopied < str.length) {
+        out += str.slice(lastCopied);
+    }
+    return out;
+}
+
 function convertSimplifiedToTraditional(text) {
-    return text.split('').map(char => SIMPLIFIED_TO_TRADITIONAL[char] || char).join('');
+    return convertWithCharMap(text, SIMPLIFIED_TO_TRADITIONAL_MAP);
 }
 
-// 繁体转简体函数
 function convertTraditionalToSimplified(text) {
-    const traditionalToSimplified = {};
-    Object.keys(SIMPLIFIED_TO_TRADITIONAL).forEach(key => {
-        traditionalToSimplified[SIMPLIFIED_TO_TRADITIONAL[key]] = key;
-    });
-    // 额外补充缺失的常用繁→简映射
-    traditionalToSimplified['靈'] = '灵';
-    return text.split('').map(char => traditionalToSimplified[char] || char).join('');
+    return convertWithCharMap(text, TRADITIONAL_TO_SIMPLIFIED_MAP);
 }
 
-// 常见地区用语与同义词短语映射（统一到简体常用表达，用于搜索匹配）
+// Regional phrase equivalents normalized to common simplified terms
 const PHRASE_EQUIVALENTS = [
-    // 网络/服务器相关
     { from: ['網路', '网路'], to: '网络' },
     { from: ['伺服器'], to: '服务器' },
-    // 软件/硬件
     { from: ['軟體', '软体'], to: '软件' },
     { from: ['硬體', '硬体'], to: '硬件' },
-    // 发布/部署
     { from: ['佈署', '布署'], to: '部署' },
     { from: ['發表', '發佈', '发布會', '發佈會'], to: '发布' },
-    // 存储/数据
     { from: ['記憶體', '记忆体'], to: '内存' },
     { from: ['資料'], to: '数据' },
-    // 账号/登录/注册
     { from: ['帳號', '賬號'], to: '账号' },
     { from: ['帳戶', '賬戶'], to: '账户' },
     { from: ['登入'], to: '登录' },
     { from: ['註冊', '注冊'], to: '注册' },
-    // 邮件/邮箱
     { from: ['電郵'], to: '邮箱' },
-    // 浏览器/下载（字符级转换已大多覆盖，但保留短语保障）
     { from: ['瀏覽器'], to: '浏览器' },
     { from: ['下載'], to: '下载' }
 ];
 
-function applyPhraseEquivalents(text) {
-    if (!text) return text;
-    let out = text;
-    // 按短语长度从长到短替换，避免子串抢先替换
-    const entries = PHRASE_EQUIVALENTS
-        .map(e => e.from.map(f => ({ from: f, to: e.to })))
-        .flat()
-        .sort((a, b) => b.from.length - a.from.length);
-    entries.forEach(({ from, to }) => {
-        const re = new RegExp(from, 'g');
-        out = out.replace(re, to);
-    });
-    return out;
+function escapeRegExp(str) {
+    return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-// 文本标准化函数（去空格、转小写、简繁体统一）
+// Precompile phrase equivalents into a single longest-first RegExp and lookup map
+const PHRASE_REPLACEMENT_MAP = Object.create(null);
+const PHRASE_REGEX = (() => {
+    const patterns = [];
+    PHRASE_EQUIVALENTS.forEach(entry => {
+        entry.from.forEach(source => {
+            PHRASE_REPLACEMENT_MAP[source] = entry.to;
+            patterns.push(source);
+        });
+    });
+    patterns.sort((a, b) => b.length - a.length);
+    return new RegExp(patterns.map(escapeRegExp).join('|'), 'g');
+})();
+
+function replacePhraseMatch(match) {
+    return PHRASE_REPLACEMENT_MAP[match] || match;
+}
+
+function applyPhraseEquivalents(text) {
+    if (!text) return text;
+    const str = String(text);
+    if (!NON_ASCII_RE.test(str)) return str;
+    return str.replace(PHRASE_REGEX, replacePhraseMatch);
+}
+
+// Normalize text: strip whitespace, lowercase, and unify phrases + trad/simp chars
 function normalizeText(text) {
-    // 1. 去除空格
-    let normalized = (text || '').replace(/\s+/g, '');
-    // 2. 转为小写
-    normalized = normalized.toLowerCase();
-    // 3. 先进行短语同义词归一化（覆盖地区用语差异）
+    if (!text) return '';
+    let normalized = String(text).replace(/\s+/g, '').toLowerCase();
+    if (!normalized || !NON_ASCII_RE.test(normalized)) {
+        return normalized;
+    }
     normalized = applyPhraseEquivalents(normalized);
-    // 4. 再进行字符级繁体→简体转换（统一标准）
-    normalized = convertTraditionalToSimplified(normalized);
-    // 5. 第二次短语归一（处理字符转换后仍存在的差异，如“网路”→“网络”）
-    normalized = applyPhraseEquivalents(normalized);
+    const converted = convertTraditionalToSimplified(normalized);
+    // Run a second phrase pass only if character conversion modified the string
+    if (converted !== normalized) {
+        return applyPhraseEquivalents(converted);
+    }
     return normalized;
 }
 
@@ -281,118 +321,113 @@ let currentHighlightedCount = 0;
 let isShowingOnlyHighlighted = false;
 let isShowingOnlyBlocked = false;
 
-// 更新统计UI
+const STATS_TAG_BASE_STYLE = 'display:inline-flex; align-items:center; padding: 4px 10px; border-radius: 12px; font-size: 12px; line-height: 1; transition: all 0.3s; cursor: pointer;';
+const STATS_BLOCKED_DEFAULT_STYLE = STATS_TAG_BASE_STYLE + 'background: #fff2f0; border: 1px solid #ffccc7; color: #cf1322;';
+const STATS_BLOCKED_ACTIVE_STYLE = STATS_TAG_BASE_STYLE + 'background: #ffccc7; border: 1px solid #ff7875; color: #a8071a;';
+const STATS_HIGHLIGHT_DEFAULT_STYLE = STATS_TAG_BASE_STYLE + 'background: #fffbe6; border: 1px solid #ffe58f; color: #d48806;';
+const STATS_HIGHLIGHT_ACTIVE_STYLE = STATS_TAG_BASE_STYLE + 'background: #ffe58f; border: 1px solid #ffc53d; color: #d48806;';
+const STATS_NUMBER_STYLE = 'font-weight: 700; margin-left: 6px; min-width: 14px; text-align: center;';
+
+function createStatsElement() {
+    const statsSpan = document.createElement('span');
+    statsSpan.id = 'ns-filter-stats';
+    statsSpan.style.cssText = 'margin-left:0;position:absolute;white-space:nowrap;z-index:1;font-size:13px;color:inherit;background:transparent;padding:0;border-radius:0;border:none;box-shadow:none;display:inline-flex;align-items:center;gap:8px;font-weight:500;vertical-align:middle;';
+
+    const blockedBtn = document.createElement('span');
+    blockedBtn.id = 'ns-stats-blocked-btn';
+    blockedBtn.appendChild(document.createTextNode('屏蔽'));
+    const blockedNum = document.createElement('span');
+    blockedNum.id = 'ns-stats-blocked-count';
+    blockedNum.style.cssText = STATS_NUMBER_STYLE;
+    blockedBtn.appendChild(blockedNum);
+    blockedBtn.addEventListener('click', toggleShowOnlyBlocked);
+
+    const highlightBtn = document.createElement('span');
+    highlightBtn.id = 'ns-stats-highlight-btn';
+    highlightBtn.appendChild(document.createTextNode('高亮'));
+    const highlightNum = document.createElement('span');
+    highlightNum.id = 'ns-stats-highlight-count';
+    highlightNum.style.cssText = STATS_NUMBER_STYLE;
+    highlightBtn.appendChild(highlightNum);
+    highlightBtn.addEventListener('click', toggleShowOnlyHighlighted);
+
+    statsSpan.appendChild(blockedBtn);
+    statsSpan.appendChild(highlightBtn);
+    return statsSpan;
+}
+
 function updateStatsUI() {
-    // 仅在首页或列表页显示统计
     const sorter = document.querySelector('div.sorter');
     if (!sorter) return;
 
     const container = sorter.parentElement;
     if (!container) return;
 
-    const containerComputedStyle = window.getComputedStyle(container);
-    if (containerComputedStyle.position === 'static') {
+    // Batch all layout reads before any DOM writes to avoid forced reflow
+    const containerPosition = window.getComputedStyle(container).position;
+    const containerRect = container.getBoundingClientRect();
+    const sorterRect = sorter.getBoundingClientRect();
+    const isMobile = !!(window.matchMedia && window.matchMedia('(max-width: 767px)').matches);
+
+    if (containerPosition === 'static') {
         container.style.position = 'relative';
     }
 
-    // 移除可能存在的旧样式注入（如果用户之前加载过旧版本）
     const oldStyle = document.getElementById('ns-reset-sorter-bg');
     if (oldStyle) oldStyle.remove();
 
     let statsSpan = document.getElementById('ns-filter-stats');
     if (!statsSpan) {
-        statsSpan = document.createElement('span');
-        statsSpan.id = 'ns-filter-stats';
-        statsSpan.style.marginLeft = '0';
-        statsSpan.style.position = 'absolute';
-        statsSpan.style.whiteSpace = 'nowrap';
-        statsSpan.style.zIndex = '1';
-        statsSpan.style.fontSize = '13px';
-        statsSpan.style.color = 'inherit'; // 使用 inherit 跟随父元素颜色，避免反色问题
-        statsSpan.style.background = 'transparent';
-        statsSpan.style.padding = '0';
-        statsSpan.style.borderRadius = '0';
-        statsSpan.style.border = 'none';
-        statsSpan.style.boxShadow = 'none';
-
-        statsSpan.style.display = 'inline-flex';
-        statsSpan.style.alignItems = 'center';
-        statsSpan.style.gap = '0px';
-        statsSpan.style.fontWeight = '500';
-        statsSpan.style.verticalAlign = 'middle';
+        statsSpan = createStatsElement();
         container.appendChild(statsSpan);
-    } else {
-        statsSpan.style.marginLeft = '0';
-        statsSpan.style.position = 'absolute';
-        if (statsSpan.parentNode !== container) {
-            container.appendChild(statsSpan);
+    } else if (statsSpan.parentNode !== container) {
+        container.appendChild(statsSpan);
+    }
+
+    const nextLeft = isMobile ? 'auto' : `${Math.round(sorterRect.right - containerRect.left + 8)}px`;
+    const nextRight = isMobile ? '0px' : 'auto';
+    const nextTop = isMobile
+        ? `${Math.round(sorterRect.bottom - containerRect.top + 6)}px`
+        : `${Math.round(sorterRect.top - containerRect.top + sorterRect.height / 2)}px`;
+    const nextTransform = isMobile ? 'none' : 'translateY(-50%)';
+
+    if (statsSpan.style.left !== nextLeft) statsSpan.style.left = nextLeft;
+    if (statsSpan.style.right !== nextRight) statsSpan.style.right = nextRight;
+    if (statsSpan.style.top !== nextTop) statsSpan.style.top = nextTop;
+    if (statsSpan.style.transform !== nextTransform) statsSpan.style.transform = nextTransform;
+
+    const blockedBtn = statsSpan.querySelector('#ns-stats-blocked-btn');
+    const blockedNum = statsSpan.querySelector('#ns-stats-blocked-count');
+    const highlightBtn = statsSpan.querySelector('#ns-stats-highlight-btn');
+    const highlightNum = statsSpan.querySelector('#ns-stats-highlight-count');
+
+    if (blockedBtn && blockedNum) {
+        const nextBlockedStyle = isShowingOnlyBlocked ? STATS_BLOCKED_ACTIVE_STYLE : STATS_BLOCKED_DEFAULT_STYLE;
+        const nextBlockedTitle = `点击${isShowingOnlyBlocked ? '恢复显示所有' : '只显示屏蔽帖子'}`;
+        const nextBlockedText = String(currentBlockedCount);
+        if (blockedBtn.dataset.active !== String(isShowingOnlyBlocked)) {
+            blockedBtn.style.cssText = nextBlockedStyle;
+            blockedBtn.title = nextBlockedTitle;
+            blockedBtn.dataset.active = String(isShowingOnlyBlocked);
+        }
+        if (blockedNum.textContent !== nextBlockedText) {
+            blockedNum.textContent = nextBlockedText;
         }
     }
 
-    const containerRect = container.getBoundingClientRect();
-    const sorterRect = sorter.getBoundingClientRect();
-    const isMobile = window.matchMedia && window.matchMedia('(max-width: 767px)').matches;
-    if (isMobile) {
-        statsSpan.style.left = 'auto';
-        statsSpan.style.right = '0px';
-        statsSpan.style.top = `${Math.round(sorterRect.bottom - containerRect.top + 6)}px`;
-        statsSpan.style.transform = 'none';
-    } else {
-        statsSpan.style.right = 'auto';
-        statsSpan.style.left = `${Math.round(sorterRect.right - containerRect.left + 8)}px`;
-        statsSpan.style.top = `${Math.round(sorterRect.top - containerRect.top + sorterRect.height / 2)}px`;
-        statsSpan.style.transform = 'translateY(-50%)';
-    }
-
-    // 动态更新容器间距，确保新样式生效
-    statsSpan.style.gap = '8px';
-
-    // 标签基础样式 - 采用圆角胶囊风格
-    const tagBaseStyle = 'display:inline-flex; align-items:center; padding: 4px 10px; border-radius: 12px; font-size: 12px; line-height: 1; transition: all 0.3s;';
-    
-    // 屏蔽标签样式 (柔和红)
-    let blockedTagStyle = tagBaseStyle + 'background: #fff2f0; border: 1px solid #ffccc7; color: #cf1322;';
-    // 如果处于“仅显示屏蔽”模式
-    if (isShowingOnlyBlocked) {
-        blockedTagStyle = tagBaseStyle + 'background: #ffccc7; border: 1px solid #ff7875; color: #a8071a;';
-    }
-    blockedTagStyle += 'cursor: pointer;';
-
-    // 高亮标签样式 (柔和黄)
-    let highlightedTagStyle = tagBaseStyle + 'background: #fffbe6; border: 1px solid #ffe58f; color: #d48806;';
-    
-    // 如果处于“仅显示高亮”模式，加深背景色或边框以示激活
-    if (isShowingOnlyHighlighted) {
-        highlightedTagStyle = tagBaseStyle + 'background: #ffe58f; border: 1px solid #ffc53d; color: #d48806;';
-    }
-    highlightedTagStyle += 'cursor: pointer;'; // 添加手型光标
-
-    // 数字样式
-    const numberStyle = 'font-weight: 700; margin-left: 6px; min-width: 14px; text-align: center;';
-
-    statsSpan.innerHTML = `
-        <span id="ns-stats-blocked-btn" style="${blockedTagStyle}" title="点击${isShowingOnlyBlocked ? '恢复显示所有' : '只显示屏蔽帖子'}">
-            屏蔽
-            <span style="${numberStyle}">${currentBlockedCount}</span>
-        </span>
-        <span id="ns-stats-highlight-btn" style="${highlightedTagStyle}" title="点击${isShowingOnlyHighlighted ? '恢复显示所有' : '只显示高亮帖子'}">
-            高亮
-            <span style="${numberStyle}">${currentHighlightedCount}</span>
-        </span>
-    `;
-
-    // 添加点击事件
-    setTimeout(() => {
-        const highlightBtn = document.getElementById('ns-stats-highlight-btn');
-        if (highlightBtn) {
-            highlightBtn.onclick = toggleShowOnlyHighlighted;
+    if (highlightBtn && highlightNum) {
+        const nextHighlightStyle = isShowingOnlyHighlighted ? STATS_HIGHLIGHT_ACTIVE_STYLE : STATS_HIGHLIGHT_DEFAULT_STYLE;
+        const nextHighlightTitle = `点击${isShowingOnlyHighlighted ? '恢复显示所有' : '只显示高亮帖子'}`;
+        const nextHighlightText = String(currentHighlightedCount);
+        if (highlightBtn.dataset.active !== String(isShowingOnlyHighlighted)) {
+            highlightBtn.style.cssText = nextHighlightStyle;
+            highlightBtn.title = nextHighlightTitle;
+            highlightBtn.dataset.active = String(isShowingOnlyHighlighted);
         }
-        
-        const blockedBtn = document.getElementById('ns-stats-blocked-btn');
-        if (blockedBtn) {
-            blockedBtn.onclick = toggleShowOnlyBlocked;
+        if (highlightNum.textContent !== nextHighlightText) {
+            highlightNum.textContent = nextHighlightText;
         }
-    }, 0);
+    }
 }
 
 // 切换“只显示高亮”模式
@@ -414,162 +449,186 @@ function toggleShowOnlyBlocked() {
 }
 
 function refreshFilterAndHighlight() {
-    // 获取当前的屏蔽关键词和显示关键词
     const blacklistKeywords = getCustomKeywords();
-    // 尝试从输入框获取显示关键词，如果不存在则从storage获取
     const input = document.getElementById('ns-keyword-input');
     const whitelistKeywords = input ? input.value.split(/,|，/).map(s => s.trim()).filter(Boolean) : getKeywords();
 
-    // 重新应用过滤
     filterPosts(blacklistKeywords, whitelistKeywords);
-    // 重新应用高亮
     applyKeywordHighlight();
-    
-    // 更新UI状态
-    updateStatsUI();
+}
+
+const POST_ITEM_FALLBACK_SELECTORS = [
+    'ul.post-list > li',
+    '.post-list > li',
+    '.post-list-item',
+    '.post-item',
+    '.topic-item',
+    'div[class*="post"]',
+    'li[class*="post"]',
+    'tr[class*="post"]',
+    '.topic-list tr',
+    '.topic-list > tr'
+];
+
+const TITLE_FALLBACK_SELECTORS = [
+    'a[href*="/topic/"]',
+    'a[href*="/post"]',
+    '.post-title',
+    '.topic-title',
+    '.title',
+    'h3 a',
+    'h4 a',
+    '.subject a',
+    'td a',
+    'a[class*="title"]',
+    'a[class*="subject"]',
+    'a'
+];
+
+const AUTHOR_FALLBACK_SELECTORS = [
+    '.post-author',
+    '.author',
+    '.post-meta a',
+    '.meta a',
+    'a[href*="/user/"]',
+    'a[href*="/member/"]',
+    'td:nth-child(2) a',
+    '.post-info a'
+];
+
+let hasInitialFilterRun = false;
+const normalizedTitleCache = new WeakMap();
+
+function getPostItems() {
+    let postItems = document.querySelectorAll('ul.post-list > li.post-list-item');
+    if (postItems.length > 0) return postItems;
+
+    for (let i = 0; i < POST_ITEM_FALLBACK_SELECTORS.length; i++) {
+        postItems = document.querySelectorAll(POST_ITEM_FALLBACK_SELECTORS[i]);
+        if (postItems.length > 0) {
+            return postItems;
+        }
+    }
+    return postItems;
+}
+
+function getPostTitle(item) {
+    let titleEl = item.querySelector('.post-title a');
+    let title = titleEl ? titleEl.textContent.trim() : '';
+    if (title) return title;
+
+    for (let i = 0; i < TITLE_FALLBACK_SELECTORS.length; i++) {
+        titleEl = item.querySelector(TITLE_FALLBACK_SELECTORS[i]);
+        if (titleEl) {
+            title = titleEl.textContent.trim();
+            if (title) return title;
+        }
+    }
+    return '';
+}
+
+function getPostAuthor(item) {
+    let authorEl = item.querySelector('.post-author a');
+    let author = authorEl ? authorEl.textContent.trim() : '';
+    if (author) return author;
+
+    for (let i = 0; i < AUTHOR_FALLBACK_SELECTORS.length; i++) {
+        authorEl = item.querySelector(AUTHOR_FALLBACK_SELECTORS[i]);
+        if (authorEl) {
+            author = authorEl.textContent.trim();
+            if (author) return author;
+        }
+    }
+    return '';
+}
+
+function getNormalizedPostTitle(item, rawTitle) {
+    const cached = normalizedTitleCache.get(item);
+    if (cached && cached.rawTitle === rawTitle) {
+        return cached.normalizedTitle;
+    }
+    const normalizedTitle = normalizeText(rawTitle);
+    normalizedTitleCache.set(item, { rawTitle, normalizedTitle });
+    return normalizedTitle;
 }
 
 function filterPosts(blacklistKeywords = [], whitelistKeywords = []) {
-
-    // 尝试多种可能的CSS选择器
-    let postItems = document.querySelectorAll('ul.post-list > li.post-list-item');
-
-    // 如果第一个选择器没找到，尝试其他可能的选择器
-    if (postItems.length === 0) {
-        const selectors = [
-            'ul.post-list > li',
-            '.post-list > li',
-            '.post-list-item',
-            '.post-item',
-            '.topic-item',
-            'div[class*="post"]',
-            'li[class*="post"]',
-            'tr[class*="post"]', // 可能是表格布局
-            '.topic-list tr',
-            '.topic-list > tr'
-        ];
-
-        for (const selector of selectors) {
-            postItems = document.querySelectorAll(selector);
-            if (postItems.length > 0) {
-                break;
-            }
-        }
+    // Skip filtering entirely on post detail pages to avoid scanning thread content
+    if (window.location.href.includes('post')) {
+        return;
     }
 
-    // 如果还是没找到，直接返回
+    const postItems = getPostItems();
     if (postItems.length === 0) {
         return;
     }
 
-    let showCount = 0;
+    hasInitialFilterRun = true;
+
+    // Precompute normalized keywords and whitelist user set once per filter pass
+    const normalizedWhitelist = (whitelistKeywords || [])
+        .map(kw => (kw ? normalizeText(kw) : ''))
+        .filter(Boolean);
+    const normalizedBlacklist = (blacklistKeywords || [])
+        .map(kw => (kw ? normalizeText(kw) : ''))
+        .filter(Boolean);
+
+    const hasWhitelist = normalizedWhitelist.length > 0;
+    const hasBlacklist = normalizedBlacklist.length > 0;
+    const whitelistUsers = hasBlacklist ? getWhitelistUsers() : [];
+    const whitelistUserSet = whitelistUsers.length > 0
+        ? new Set(whitelistUsers.map(u => String(u).toLowerCase()))
+        : null;
+
     let blockedCount = 0;
 
-    postItems.forEach((item, index) => {
-        // 尝试多种方式获取帖子标题
-        let titleEl = item.querySelector('.post-title a');
-        let title = titleEl ? titleEl.textContent.trim() : '';
-
-        // 如果没找到标题，尝试其他选择器
-        if (!title) {
-            const titleSelectors = [
-                'a[href*="/topic/"]',
-                'a[href*="/post"]',
-                '.post-title',
-                '.topic-title',
-                '.title',
-                'h3 a',
-                'h4 a',
-                '.subject a',
-                'td a', // 表格布局可能的标题
-                'a[class*="title"]',
-                'a[class*="subject"]',
-                'a'  // 最后尝试任何链接
-            ];
-
-            for (const selector of titleSelectors) {
-                titleEl = item.querySelector(selector);
-                if (titleEl && titleEl.textContent.trim()) {
-                    title = titleEl.textContent.trim();
-                    break;
-                }
-            }
-        }
-
-        // 尝试获取作者
-        let authorEl = item.querySelector('.post-author a');
-        let author = authorEl ? authorEl.textContent.trim() : '';
-
-        if (!author) {
-            const authorSelectors = [
-                '.post-author',
-                '.author',
-                '.post-meta a',
-                '.meta a',
-                'a[href*="/user/"]',
-                'a[href*="/member/"]',
-                'td:nth-child(2) a', // 表格布局中的作者列
-                '.post-info a',
-            ];
-
-            for (const selector of authorSelectors) {
-                authorEl = item.querySelector(selector);
-                if (authorEl && authorEl.textContent.trim()) {
-                    author = authorEl.textContent.trim();
-                    break;
-                }
-            }
-        }
-
+    for (let i = 0; i < postItems.length; i++) {
+        const item = postItems[i];
         let shouldShow = true;
 
-        // 检查当前网址是否包含 'post'，如果包含则不进行过滤
-        if (!window.location.href.includes('post')) {
-            // 检查是否为不屏蔽用户
-            const whitelistUsers = getWhitelistUsers();
-            let isWhitelistedUser = false;
-            if (author && whitelistUsers.length > 0) {
-                isWhitelistedUser = whitelistUsers.some(u => u.toLowerCase() === author.toLowerCase());
+        if (hasWhitelist || hasBlacklist) {
+            const title = getPostTitle(item);
+            const normalizedTitle = getNormalizedPostTitle(item, title);
+
+            if (hasWhitelist) {
+                for (let j = 0; j < normalizedWhitelist.length; j++) {
+                    if (!normalizedTitle.includes(normalizedWhitelist[j])) {
+                        shouldShow = false;
+                        break;
+                    }
+                }
             }
 
-            // 如果有白名单关键词，则只显示同时匹配所有白名单关键词的帖子
-            if (whitelistKeywords.length > 0) {
-                shouldShow = whitelistKeywords.every(kw => kw && normalizeText(title).includes(normalizeText(kw)));
-            }
+            if (shouldShow && hasBlacklist) {
+                let isWhitelistedUser = false;
+                if (whitelistUserSet) {
+                    const author = getPostAuthor(item);
+                    if (author) {
+                        isWhitelistedUser = whitelistUserSet.has(author.toLowerCase());
+                    }
+                }
 
-            // 在白名单过滤基础上，再隐藏黑名单帖子
-            // 如果是白名单用户，则跳过黑名单检查
-            if (shouldShow && blacklistKeywords.length > 0 && !isWhitelistedUser) {
-                const containsBlacklist = blacklistKeywords.some(kw => kw && normalizeText(title).includes(normalizeText(kw)));
-                if (containsBlacklist) {
-                    shouldShow = false;
+                if (!isWhitelistedUser) {
+                    for (let j = 0; j < normalizedBlacklist.length; j++) {
+                        if (normalizedTitle.includes(normalizedBlacklist[j])) {
+                            shouldShow = false;
+                            break;
+                        }
+                    }
                 }
             }
         }
 
-        if (shouldShow) {
-            // 如果开启了“只显示屏蔽”模式，正常显示的反而要隐藏
-            if (isShowingOnlyBlocked) {
-                item.style.display = 'none';
-            } else {
-                item.style.display = '';
-            }
-            showCount++;
-        } else {
-            // 如果开启了“只显示屏蔽”模式，原本被屏蔽的现在要显示
-            if (isShowingOnlyBlocked) {
-                item.style.display = '';
-            } else {
-                item.style.display = 'none';
-            }
+        const nextDisplay = (shouldShow !== isShowingOnlyBlocked) ? '' : 'none';
+        if (item.style.display !== nextDisplay) {
+            item.style.display = nextDisplay;
+        }
+
+        if (!shouldShow) {
             blockedCount++;
         }
-    });
+    }
 
-    // 注意：高亮模式的过滤是在 applyKeywordHighlight 中处理的
-    // 如果同时开启了高亮模式（虽然目前是互斥的），需要确保逻辑兼容
-    // 但因为 applyKeywordHighlight 在 filterPosts 之后执行，所以那里会再次处理显示逻辑
-    
     currentBlockedCount = blockedCount;
     updateStatsUI();
 }
@@ -612,9 +671,9 @@ function addCustomKeyword(keyword) {
         return 'too_long';
     }
 
-    // 检查是否已存在（不区分大小写和简繁体）
+    const targetNormalized = normalizeText(normalizedKeyword);
     const exists = keywords.some(existing =>
-        normalizeText(existing) === normalizeText(normalizedKeyword)
+        normalizeText(existing) === targetNormalized
     );
 
     if (!exists) {
@@ -704,9 +763,9 @@ function addHighlightKeyword(keyword) {
         return 'too_long';
     }
 
-    // 检查是否已存在（不区分大小写和简繁体）
+    const targetNormalized = normalizeText(normalizedKeyword);
     const exists = keywords.some(existing =>
-        normalizeText(existing) === normalizeText(normalizedKeyword)
+        normalizeText(existing) === targetNormalized
     );
 
     if (!exists) {
@@ -1329,53 +1388,73 @@ function createFilterUI(onFilter) {
         input.value = savedKeywords.join(',');
     }
 
-    // 渲染自定义关键词列表
+    const customKeywordsListContainer = dialog.querySelector('#ns-custom-keywords-list');
+    if (customKeywordsListContainer) {
+        // Single delegated listener avoids attaching per-chip handlers on every re-render
+        customKeywordsListContainer.addEventListener('click', function (e) {
+            const btn = e.target.closest('.ns-remove-keyword');
+            if (!btn) return;
+            e.stopPropagation();
+            const keyword = btn.dataset.keyword;
+            removeCustomKeyword(keyword);
+            renderCustomKeywordsList();
+            const blacklistKeywords = getCustomKeywords();
+            const whitelistKeywords = input.value.split(/,|，/).map(s => s.trim()).filter(Boolean);
+            filterPosts(blacklistKeywords, whitelistKeywords);
+        });
+    }
+
     function renderCustomKeywordsList() {
         const customKeywords = getCustomKeywords();
-        const listContainer = dialog.querySelector('#ns-custom-keywords-list');
+        const listContainer = customKeywordsListContainer;
+        if (!listContainer) return;
 
-
+        const fragment = document.createDocumentFragment();
 
         if (customKeywords.length === 0) {
-            listContainer.innerHTML = '<div style="color:#999;font-size:13px;text-align:center;padding:38px 8px;">暂无已屏蔽的关键词</div>';
-            // 没有关键词时调整样式，避免滚动条
+            const emptyDiv = document.createElement('div');
+            emptyDiv.style.cssText = 'color:#999;font-size:13px;text-align:center;padding:38px 8px;';
+            emptyDiv.textContent = '暂无已屏蔽的关键词';
+            fragment.appendChild(emptyDiv);
+
             listContainer.style.height = 'auto';
             listContainer.style.minHeight = '110px';
             listContainer.style.maxHeight = '110px';
             listContainer.style.overflowY = 'hidden';
         } else {
-            listContainer.innerHTML = customKeywords.map(keyword => {
-                // 检查关键词长度,超长的用不同样式显示
+            for (let i = 0; i < customKeywords.length; i++) {
+                const keyword = customKeywords[i];
                 const isLong = keyword.length > 15;
                 const title = isLong ? `关键词过长(${keyword.length}字符)，建议删除重新添加` : '删除关键词';
 
-                return `
-                    <div style="display:inline-flex;align-items:center;margin:2px;padding:4px 8px;background:#fff;border:1px solid #ddd;border-radius:12px;font-size:13px;color:#333;max-width:100%;word-break:break-all;">
-                        <span title="${isLong ? '长度超限' : ''}" style="max-width:calc(100% - 22px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${keyword}</span>
-                        <button class="ns-remove-keyword" data-keyword="${keyword}" style="margin-left:6px;background:none;border:none;color:#999;cursor:pointer;font-size:16px;line-height:1;padding:0;width:16px;height:16px;flex-shrink:0;" title="${title}">×</button>
-                    </div>
-                `;
-            }).join('');
-            // 有关键词时恢复滚动样式
+                const keywordDiv = document.createElement('div');
+                keywordDiv.style.cssText = 'display:inline-flex;align-items:center;margin:2px;padding:4px 8px;background:#fff;border:1px solid #ddd;border-radius:12px;font-size:13px;color:#333;max-width:100%;word-break:break-all;';
+
+                const span = document.createElement('span');
+                if (isLong) span.title = '长度超限';
+                span.style.cssText = 'max-width:calc(100% - 22px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+                span.textContent = keyword;
+
+                const removeBtn = document.createElement('button');
+                removeBtn.className = 'ns-remove-keyword';
+                removeBtn.dataset.keyword = keyword;
+                removeBtn.style.cssText = 'margin-left:6px;background:none;border:none;color:#999;cursor:pointer;font-size:16px;line-height:1;padding:0;width:16px;height:16px;flex-shrink:0;';
+                removeBtn.title = title;
+                removeBtn.textContent = '×';
+
+                keywordDiv.appendChild(span);
+                keywordDiv.appendChild(removeBtn);
+                fragment.appendChild(keywordDiv);
+            }
+
             listContainer.style.height = '110px';
             listContainer.style.minHeight = '110px';
             listContainer.style.maxHeight = '110px';
             listContainer.style.overflowY = 'auto';
         }
 
-        // 添加删除按钮事件监听器
-        listContainer.querySelectorAll('.ns-remove-keyword').forEach(btn => {
-            btn.addEventListener('click', function (e) {
-                e.stopPropagation();
-                const keyword = this.dataset.keyword;
-                removeCustomKeyword(keyword);
-                renderCustomKeywordsList();
-                // 重新应用过滤
-                const blacklistKeywords = getCustomKeywords();
-                const whitelistKeywords = input.value.split(/,|，/).map(s => s.trim()).filter(Boolean);
-                filterPosts(blacklistKeywords, whitelistKeywords);
-            });
-        });
+        listContainer.textContent = '';
+        listContainer.appendChild(fragment);
     }
 
     // 渲染不屏蔽用户列表
@@ -1549,24 +1628,15 @@ function createFilterUI(onFilter) {
         });
     }
 
-    // 确保在页面加载时应用已保存的屏蔽关键词过滤和高亮
-    setTimeout(() => {
-        const blacklistKeywords = getCustomKeywords();
-        const whitelistKeywords = input.value.split(/,|，/).map(s => s.trim()).filter(Boolean);
-
-        // 总是应用过滤逻辑（无论关键词是否为空）
-        filterPosts(blacklistKeywords, whitelistKeywords);
-
-        // 如果显示关键词为空，仅在存在屏蔽关键词时记录日志
-        if (whitelistKeywords.length === 0 && typeof window.addLog === 'function') {
-            const blackCount = blacklistKeywords.length;
-            if (blackCount > 0) {
-            }
-        }
-
-        // 应用高亮
-        applyKeywordHighlight();
-    }, 100);
+    // Avoid redundant full-page re-filtering on dialog open when initial filtering already ran
+    if (!hasInitialFilterRun) {
+        setTimeout(() => {
+            const blacklistKeywords = getCustomKeywords();
+            const whitelistKeywords = input.value.split(/,|，/).map(s => s.trim()).filter(Boolean);
+            filterPosts(blacklistKeywords, whitelistKeywords);
+            applyKeywordHighlight();
+        }, 100);
+    }
 
     // 添加关键词功能
     const addKeywordInput = dialog.querySelector('#ns-add-keyword-input');
@@ -1819,26 +1889,22 @@ function createFilterUI(onFilter) {
         }
     });
 
-    // 关闭按钮 - 关闭弹窗并清空显示关键词输入
+    // Close button: clear display keywords and only re-filter if display keywords were active
     dialog.querySelector('#ns-keyword-filter-close').onclick = function () {
-        // 清空显示关键词输入框
         const keywordInput = dialog.querySelector('#ns-keyword-input');
+        const hadDisplayInput = !!(keywordInput && keywordInput.value.trim());
+        const hadSavedDisplay = getKeywords().length > 0;
+
         if (keywordInput) {
             keywordInput.value = '';
         }
-        // 清除保存的显示关键词
-        localStorage.removeItem('ns-filter-keywords');
-        // 清除显示关键词的过滤效果，但保留屏蔽关键词的过滤效果
-        const blacklistKeywords = getCustomKeywords();
-        filterPosts(blacklistKeywords, []);
-        // 重新应用高亮：移除显示关键词的高亮，仅保留高亮关键词与作者高亮
-        applyKeywordHighlight();
-
-        // 操作日志记录：仅在存在屏蔽关键词时记录
-        if (typeof window.addLog === 'function') {
-            const blackCount = blacklistKeywords.length;
-            if (blackCount > 0) {
-            }
+        if (hadSavedDisplay) {
+            localStorage.removeItem('ns-filter-keywords');
+        }
+        if (hadDisplayInput || hadSavedDisplay) {
+            const blacklistKeywords = getCustomKeywords();
+            filterPosts(blacklistKeywords, []);
+            applyKeywordHighlight();
         }
 
         dialog.remove();
@@ -1902,57 +1968,15 @@ function createFilterUI(onFilter) {
     input.onblur = function () {
         if (!input.value) input.placeholder = '输入关键词，如VPS,測試,服务器';
     };
-    // 桌面端拖动功能，移动端禁用
+    // Enable top-left corner dragging on desktop without mousemove reflows or idle polling
     setTimeout(() => {
         if (!isMobile) {
             const titleBar = dialog.querySelector('div');
             if (titleBar && window.makeDraggable) {
+                const dragCorner = document.createElement('div');
+                dragCorner.style.cssText = 'position:absolute;top:0;left:0;width:30px;height:30px;cursor:move;z-index:1;';
+                dialog.appendChild(dragCorner);
                 window.makeDraggable(dialog, { width: 30, height: 30 });
-
-                // 鼠标移动到左上角30x30像素时变为move
-                dialog.addEventListener('mousemove', function (e) {
-                    const rect = dialog.getBoundingClientRect();
-                    const x = e.clientX - rect.left;
-                    const y = e.clientY - rect.top;
-                    if (x >= 0 && x < 30 && y >= 0 && y < 30) {
-                        dialog.style.cursor = 'move';
-                    } else {
-                        dialog.style.cursor = 'default';
-                    }
-                });
-
-                dialog.addEventListener('mouseleave', function () {
-                    dialog.style.cursor = 'default';
-                });
-
-                // 拖动结束时保存位置
-                let originalMouseUp = null;
-                const observeMutation = () => {
-                    // 监听style变化，当位置改变时保存
-                    let lastLeft = dialog.style.left;
-                    let lastTop = dialog.style.top;
-
-                    const checkPosition = () => {
-                        if (dialog.style.left !== lastLeft || dialog.style.top !== lastTop) {
-                            lastLeft = dialog.style.left;
-                            lastTop = dialog.style.top;
-
-                            // 位置变化时不再保存（总是使用默认位置）
-                        }
-                    };
-
-                    // 定期检查位置变化
-                    const positionObserver = setInterval(checkPosition, 100);
-
-                    // 弹窗关闭时清除观察器
-                    const originalRemove = dialog.remove;
-                    dialog.remove = function () {
-                        clearInterval(positionObserver);
-                        originalRemove.call(this);
-                    };
-                };
-
-                observeMutation();
             }
         }
     }, 0);
@@ -2493,18 +2517,16 @@ function applyKeywordHighlightImmediate() {
     processBatch();
 }
 
-// 清除所有关键词高亮效果
 function clearKeywordHighlight() {
-    // 查找所有可能包含高亮的元素
     const highlightedElements = document.querySelectorAll('.ns-keyword-highlight');
+    if (highlightedElements.length === 0) return;
+
     highlightedElements.forEach(el => {
-        // 恢复原始文本
         if (el.parentNode) {
             el.parentNode.replaceChild(document.createTextNode(el.textContent), el);
         }
     });
 
-    // 标准化文本节点（合并相邻的文本节点）
     const allPostItems = document.querySelectorAll('ul.post-list > li.post-list-item, ul.post-list > li, .post-list > li, .post-list-item, .post-item, .topic-item');
     allPostItems.forEach(item => {
         const titleElements = item.querySelectorAll('a[href*="/topic/"], .post-title a, .topic-title a, .title a');
@@ -2516,16 +2538,16 @@ function clearKeywordHighlight() {
     });
 }
 
-// 清除单个项目的高亮效果
 function clearItemHighlight(item) {
     const highlightedElements = item.querySelectorAll('.ns-keyword-highlight');
+    if (highlightedElements.length === 0) return;
+
     highlightedElements.forEach(el => {
         if (el.parentNode) {
             el.parentNode.replaceChild(document.createTextNode(el.textContent), el);
         }
     });
 
-    // 标准化文本节点
     const titleElements = item.querySelectorAll('a[href*="/topic/"], .post-title a, .topic-title a, .title a');
     titleElements.forEach(titleEl => {
         if (titleEl.parentNode) {
@@ -2861,9 +2883,9 @@ function addHighlightPostKeyword(keyword, color) {
         return 'too_long';
     }
 
-    // 检查是否已存在
+    const targetNormalized = normalizeText(normalizedKeyword);
     const existsIndex = keywords.findIndex(item =>
-        normalizeText(item.keyword) === normalizeText(normalizedKeyword)
+        normalizeText(item.keyword) === targetNormalized
     );
 
     if (existsIndex >= 0) {
