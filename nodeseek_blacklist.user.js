@@ -1,34 +1,17 @@
 // ==UserScript==
 // @name         NS综合插件
 // @namespace    http://tampermonkey.net/
-// @version      2026.09.05
-// @description  NodeSeek 论坛综合插件：黑名单红色高亮与备注、域名检测控制按钮显隐、折叠功能、用户详细信息、快捷回复、私信 Markdown 图片点击放大等
+// @version      2026.12.05
+// @description  NodeSeek 论坛综合插件：黑名单红色高亮与备注、域名检测控制按钮显隐、折叠功能、用户详细信息、私信 Markdown 图片点击放大等
 // @author       YourName
 // @match        https://www.nodeseek.com/*
-// @grant        GM_xmlhttpRequest
 // @grant        GM_info
-// @grant        GM_getValue
-// @grant        GM_setValue
-// @grant        GM_deleteValue
-// @connect      hb.396663.xyz
-// @connect      api.nodeimage.com
-// @connect      www.nodeimage.com
 // @run-at       document-end
 // @require      https://raw.githubusercontent.com/kikyou14/nodeseek-userscript/refs/heads/main/filter.js
-// @require      https://raw.githubusercontent.com/kikyou14/nodeseek-userscript/refs/heads/main/statistics.js
 // @require      https://raw.githubusercontent.com/kikyou14/nodeseek-userscript/refs/heads/main/blacklist.js
 // @require      https://raw.githubusercontent.com/kikyou14/nodeseek-userscript/refs/heads/main/Friends.js
-// @require      https://raw.githubusercontent.com/kikyou14/nodeseek-userscript/refs/heads/main/Clockin.js
-// @require      https://raw.githubusercontent.com/kikyou14/nodeseek-userscript/refs/heads/main/focus.js
-// @require      https://raw.githubusercontent.com/kikyou14/nodeseek-userscript/refs/heads/main/quickReply.js
-// @require      https://raw.githubusercontent.com/kikyou14/nodeseek-userscript/refs/heads/main/emojis.js
-// @require      https://raw.githubusercontent.com/kikyou14/nodeseek-userscript/refs/heads/main/login.js
-// @require      https://raw.githubusercontent.com/kikyou14/nodeseek-userscript/refs/heads/main/vps.js
 // @require      https://raw.githubusercontent.com/kikyou14/nodeseek-userscript/refs/heads/main/History.js
-// @require      https://raw.githubusercontent.com/kikyou14/nodeseek-userscript/refs/heads/main/notes.js
-// @require      https://raw.githubusercontent.com/kikyou14/nodeseek-userscript/refs/heads/main/nodeImage.js
 // @require      https://raw.githubusercontent.com/kikyou14/nodeseek-userscript/refs/heads/main/collect.js
-// @require      https://raw.githubusercontent.com/kikyou14/nodeseek-userscript/refs/heads/main/topReply.js
 // ==/UserScript==
 
 (function () {
@@ -118,8 +101,6 @@
     // 新增：拉黑/好友按钮显示开关
     const INTERACTION_BUTTONS_DISPLAY_KEY = 'nodeseek_interaction_buttons_display';
 
-    // 新增：热帖排行侧边栏开关
-    const HOT_POSTS_SIDEBAR_ENABLED_KEY = 'nodeseek_hot_posts_sidebar_enabled';
     const VIEWED_HISTORY_ENABLED_KEY = 'nodeseek_viewed_history_enabled';
     const VIEWED_COLOR_KEY = 'nodeseek_viewed_color';
     // 新增：跳过跳转页面开关
@@ -160,16 +141,6 @@
     // 新增：保存 拉黑/添加好友 按钮显示状态
     function setInteractionButtonsDisplayState(isEnabled) {
         localStorage.setItem(INTERACTION_BUTTONS_DISPLAY_KEY, isEnabled.toString());
-    }
-
-    // 新增：获取 热帖排行侧边栏 显示状态（默认开启）
-    function getHotPostsSidebarEnabled() {
-        return localStorage.getItem(HOT_POSTS_SIDEBAR_ENABLED_KEY) !== 'false';
-    }
-
-    // 新增：保存 热帖排行侧边栏 显示状态
-    function setHotPostsSidebarEnabled(isEnabled) {
-        localStorage.setItem(HOT_POSTS_SIDEBAR_ENABLED_KEY, isEnabled.toString());
     }
 
     // 新增：获取是否开启跳过跳转页面
@@ -1412,11 +1383,6 @@
             white-space: nowrap !important; /* 防止文字换行 */
         }
 
-        /* 针对签到按钮的特殊适配 */
-        #sign-in-btn {
-            width: 100% !important; /* 签到按钮占满一行 */
-        }
-
         /* 修复按钮容器内间距 */
         #nodeseek-plugin-buttons-container {
             gap: 5px !important; /* 减小间距 */
@@ -2184,7 +2150,7 @@
         cachedVisitedUrlSet = new Set(history);
     }
 
-    // 暴露接口给 History.js 和同步功能使用
+    // 暴露接口给 History.js 使用
     window.NodeSeekViewedTitles = {
         add: addToViewedTitles,
         getData: getViewedTitlesData,
@@ -2594,158 +2560,12 @@
 
     // ====== 导出/导入黑名单功能 ======
 
-    /** 获取 NS 图床分类与置顶设置（通过 localStorage 读取，适配 nodeImage.js 的存储键） */
-    function getNsImageSettings() {
-        var settings = {};
-        try {
-            var cats = localStorage.getItem('ns_ni_categories');
-            if (cats) {
-                var parsed = JSON.parse(cats);
-                if (Array.isArray(parsed)) settings.categories = parsed;
-            }
-        } catch (e) { console.error('导出NS图床分类失败:', e); }
-        try {
-            var map = localStorage.getItem('ns_ni_img_cats');
-            if (map) {
-                var parsed = JSON.parse(map);
-                if (typeof parsed === 'object') settings.imageCatMap = parsed;
-            }
-        } catch (e) { console.error('导出NS图床图片分类映射失败:', e); }
-        try {
-            var pins = localStorage.getItem('ns_ni_pins');
-            if (pins) {
-                var parsed = JSON.parse(pins);
-                if (Array.isArray(parsed)) settings.pinnedIds = parsed;
-            }
-        } catch (e) { console.error('导出NS图床置顶失败:', e); }
-        return settings;
-    }
-
-    /** 导入 NS 图床分类与置顶设置 */
-    function importNsImageSettings(settings) {
-        if (!settings || typeof settings !== 'object') return;
-        try {
-            if (Array.isArray(settings.categories)) {
-                localStorage.setItem('ns_ni_categories', JSON.stringify(settings.categories));
-            }
-            if (typeof settings.imageCatMap === 'object') {
-                localStorage.setItem('ns_ni_img_cats', JSON.stringify(settings.imageCatMap));
-            }
-            if (Array.isArray(settings.pinnedIds)) {
-                localStorage.setItem('ns_ni_pins', JSON.stringify(settings.pinnedIds));
-            }
-            if (typeof GM_setValue === 'function') {
-                try {
-                    if (Array.isArray(settings.categories)) GM_setValue('ns_ni_categories', settings.categories);
-                    if (typeof settings.imageCatMap === 'object') GM_setValue('ns_ni_img_cats', settings.imageCatMap);
-                    if (Array.isArray(settings.pinnedIds)) GM_setValue('ns_ni_pins', settings.pinnedIds);
-                } catch (e) { console.error('导入NS图床设置到GM失败:', e); }
-            }
-        } catch (e) { console.error('导入NS图床设置失败:', e); }
-    }
-
     function exportBlacklist() {
-        // 同时导出所有用户数据：黑名单、好友、操作日志、浏览历史、热点统计等
+        // 同时导出所有用户数据：黑名单、好友、操作日志、浏览历史等
         const blacklist = getBlacklist();
         const friends = getFriends();
         const logs = getLogs();
         const browseHistory = getBrowseHistory();
-
-        // 常用表情（emojis.js 本地收藏）
-        let emojiFavorites = [];
-        try {
-            const ef = localStorage.getItem('ns_emoji_favorites');
-            if (ef) {
-                const parsed = JSON.parse(ef);
-                if (Array.isArray(parsed)) emojiFavorites = parsed;
-            }
-        } catch (error) {
-            console.error('导出常用表情数据失败:', error);
-        }
-
-        // 不再导出热点统计相关数据
-
-        // 添加快捷回复数据
-        let quickReplies = {};
-        try {
-            if (window.NodeSeekQuickReply) {
-                quickReplies = window.NodeSeekQuickReply.getQuickReplies();
-            }
-        } catch (error) {
-            console.error('导出快捷回复数据失败:', error);
-        }
-
-        // 新增：快捷回复设置（自动发布）
-        let quickReplySettings = {};
-        try {
-            const autoSubmit = localStorage.getItem('nodeseek_quick_reply_auto_submit');
-            if (autoSubmit !== null) {
-                quickReplySettings.autoSubmit = autoSubmit === 'true';
-            }
-        } catch (error) {
-            console.error('导出快捷回复设置失败:', error);
-        }
-
-        // 新增：签到设置（是否开启自动签到及模式）
-        let signSettings = {};
-        try {
-            const signEnabled = localStorage.getItem('nodeseek_sign_enabled');
-            if (signEnabled !== null) {
-                signSettings.enabled = signEnabled === 'true';
-            }
-            const signMode = localStorage.getItem('nodeseek_sign_mode');
-            if (signMode !== null) {
-                signSettings.mode = signMode;
-            }
-        } catch (error) {
-            console.error('导出签到设置失败:', error);
-        }
-
-        let autoSync = {};
-        try {
-            const enabledRaw = localStorage.getItem('nodeseek_auto_sync_enabled');
-            const itemsRaw = localStorage.getItem('nodeseek_auto_sync_items');
-            const lastRaw = localStorage.getItem('nodeseek_auto_sync_last_time');
-            let enabled = false;
-            if (enabledRaw !== null) {
-                try { enabled = JSON.parse(enabledRaw); } catch (e) { enabled = enabledRaw === 'true'; }
-            }
-            const items = itemsRaw ? JSON.parse(itemsRaw) : [];
-            const last = lastRaw ? parseInt(lastRaw) : 0;
-            autoSync = {
-                enabled: !!enabled,
-                items: Array.isArray(items) ? items : [],
-                intervalMs: 24 * 60 * 60 * 1000,
-                lastTime: isNaN(last) ? 0 : last
-            };
-        } catch (error) {
-            console.error('导出自动同步设置失败:', error);
-        }
-
-        // 添加鸡腿统计数据
-        let chickenLegStats = {};
-        try {
-            if (window.NodeSeekRegister && typeof window.NodeSeekRegister.getChickenLegStats === 'function') {
-                chickenLegStats = window.NodeSeekRegister.getChickenLegStats();
-            } else {
-                // 如果模块函数不存在，尝试直接从localStorage获取所有相关数据
-                const lastFetch = localStorage.getItem('nodeseek_chicken_leg_last_fetch');
-                const nextAllow = localStorage.getItem('nodeseek_chicken_leg_next_allow');
-                const lastHtml = localStorage.getItem('nodeseek_chicken_leg_last_html');
-                const history = localStorage.getItem('nodeseek_chicken_leg_history');
-
-                if (lastFetch || nextAllow || lastHtml || history) {
-                    chickenLegStats = {
-                        lastFetch: lastFetch,
-                        nextAllow: nextAllow,
-                        lastHtml: lastHtml,
-                        history: history ? JSON.parse(history) : []
-                    };
-                }
-            }
-        } catch (error) {
-            console.error('导出鸡腿统计数据失败:', error);
-        }
 
         // 添加关键词过滤数据
         let filterData = {};
@@ -2777,16 +2597,6 @@
             console.error('导出关键词过滤数据失败:', error);
         }
 
-        // 添加笔记数据
-        let notesData = {};
-        try {
-            if (window.NodeSeekNotes && typeof window.NodeSeekNotes.exportNotesData === 'function') {
-                notesData = window.NodeSeekNotes.exportNotesData();
-            }
-        } catch (error) {
-            console.error('导出笔记数据失败:', error);
-        }
-
         // 添加阅读记忆数据
         let viewedTitles = {};
         try {
@@ -2799,17 +2609,6 @@
             if (data !== null) viewedTitles.data = JSON.parse(data);
         } catch (error) {
             console.error('导出阅读记忆数据失败:', error);
-        }
-
-        // 添加备份设置
-        let backupLimit = 3;
-        try {
-            const limit = localStorage.getItem('nodeseek_backup_limit');
-            if (limit) {
-                backupLimit = parseInt(limit);
-            }
-        } catch (error) {
-            console.error('导出备份设置失败:', error);
         }
 
         // 新增：用户信息显示设置
@@ -2834,17 +2633,6 @@
             console.error('导出拉黑/好友按钮显示设置失败:', error);
         }
 
-        // 新增：热帖排行侧边栏设置
-        let hotPostsSidebarSettings = {};
-        try {
-            const hotPostsSidebarEnabled = localStorage.getItem('nodeseek_hot_posts_sidebar_enabled');
-            if (hotPostsSidebarEnabled !== null) {
-                hotPostsSidebarSettings.enabled = hotPostsSidebarEnabled !== 'false';
-            }
-        } catch (error) {
-            console.error('导出热帖排行侧边栏设置失败:', error);
-        }
-
         // 新增：屏蔽URL跳转提醒设置
         let skipJumpSettings = {};
         try {
@@ -2863,29 +2651,17 @@
             console.error('导出新标签页打开帖子设置失败:', error);
         }
 
-        const nsImageSettings = getNsImageSettings(); // NS图床分类与置顶设置
-
         const data = JSON.stringify({
             blacklist: blacklist,
             friends: friends,
             logs: logs,
             browseHistory: browseHistory,
-            emojiFavorites: emojiFavorites,
-            quickReplies: quickReplies, // 添加快捷回复数据
-            quickReplySettings: quickReplySettings, // 新增：快捷回复设置
-            signSettings: signSettings, // 新增：签到设置
             userInfoSettings: userInfoSettings, // 新增：用户信息显示设置
             interactionButtonsSettings: interactionButtonsSettings, // 新增：拉黑/好友按钮显示设置
-            hotPostsSidebarSettings: hotPostsSidebarSettings, // 新增：热帖排行侧边栏设置
             skipJumpSettings: skipJumpSettings, // 新增：屏蔽URL跳转提醒设置
             openPostNewTabSettings: openPostNewTabSettings, // 新增：新标签页打开帖子设置
-            chickenLegStats: chickenLegStats, // 添加鸡腿统计数据
             filterData: filterData, // 添加关键词过滤数据
-            notesData: notesData, // 添加笔记数据
-            viewedTitles: viewedTitles, // 添加阅读记忆数据
-            autoSync: autoSync,
-            backupLimit: backupLimit, // 添加备份设置
-            nsImageSettings: nsImageSettings
+            viewedTitles: viewedTitles // 添加阅读记忆数据
         }, null, 2);
         const blob = new Blob([data], { type: 'application/json' });
         const url = URL.createObjectURL(blob);
@@ -2897,40 +2673,17 @@
         document.body.removeChild(a);
         URL.revokeObjectURL(url);
         // 记录操作日志
-        const hasQuickReplies = Object.keys(quickReplies).length > 0;
-        const hasQuickReplySettings = Object.keys(quickReplySettings).length > 0;
-        const hasSignSettings = Object.keys(signSettings).length > 0;
-        const hasChickenLegStats = Object.keys(chickenLegStats).length > 0;
-        const emojiFavCount = Array.isArray(emojiFavorites) ? emojiFavorites.length : 0;
         const hasFilterData = Object.keys(filterData).length > 0;
-        const hasNotesData = Object.keys(notesData).length > 0;
         const hasViewedTitles = Object.keys(viewedTitles).length > 0;
         let exportDesc = '导出数据备份 (黑名单、好友、操作日志、浏览历史';
-        if (hasQuickReplies) {
-            exportDesc += '、快捷回复';
-        }
-        if (emojiFavCount > 0) {
-            exportDesc += '、常用表情';
-        }
-        if (hasChickenLegStats) {
-            exportDesc += '、鸡腿统计';
-        }
         if (hasFilterData) {
             exportDesc += '、关键词过滤';
-        }
-        if (hasNotesData) {
-            exportDesc += '、笔记';
         }
         if (hasViewedTitles) {
             exportDesc += '、阅读记忆';
         }
-        // 不在导出日志中包含"自动同步设置"
-        // 始终包含备份设置
+        // 始终包含设置
         exportDesc += '、设置';
-        // NS图床设置
-        if (nsImageSettings && Object.keys(nsImageSettings).length > 0) {
-            exportDesc += '、NS图床设置';
-        }
         exportDesc += ')';
         addLog(exportDesc);
     }
@@ -2967,128 +2720,6 @@
                         importInfo.push("浏览历史");
                     }
 
-                    // 处理常用表情数据
-                    if (json.emojiFavorites && Array.isArray(json.emojiFavorites)) {
-                        try {
-                            localStorage.setItem('ns_emoji_favorites', JSON.stringify(json.emojiFavorites));
-                            importInfo.push(`常用表情(${json.emojiFavorites.length}个)`);
-                        } catch (e) {
-                            console.error('导入常用表情失败:', e);
-                            importInfo.push('常用表情(失败)');
-                        }
-                    }
-
-                    // 处理热点统计数据
-                    if (json.hotTopicsData && typeof json.hotTopicsData === 'object') {
-                        try {
-                            const hotData = json.hotTopicsData;
-                            let hotImportCount = 0;
-
-                            // 导入RSS历史数据
-                            if (hotData.rssHistory && Array.isArray(hotData.rssHistory)) {
-                                localStorage.setItem('nodeseek_rss_history', JSON.stringify(hotData.rssHistory));
-                                hotImportCount++;
-                            }
-
-                            // 导入热词历史数据
-                            if (hotData.hotWordsHistory && Array.isArray(hotData.hotWordsHistory)) {
-                                localStorage.setItem('nodeseek_hot_words_history', JSON.stringify(hotData.hotWordsHistory));
-                                hotImportCount++;
-                            }
-
-                            // 导入时间分布数据
-                            if (hotData.timeDistributionHistory && Array.isArray(hotData.timeDistributionHistory)) {
-                                localStorage.setItem('nodeseek_time_distribution_history', JSON.stringify(hotData.timeDistributionHistory));
-                                hotImportCount++;
-                            }
-
-                            // 导入用户统计数据
-                            if (hotData.userStatsHistory && Array.isArray(hotData.userStatsHistory)) {
-                                localStorage.setItem('nodeseek_user_stats_history', JSON.stringify(hotData.userStatsHistory));
-                                hotImportCount++;
-                            }
-
-                            // 导入全局状态数据
-                            if (hotData.globalState && typeof hotData.globalState === 'object') {
-                                localStorage.setItem('nodeseek_focus_global_state', JSON.stringify(hotData.globalState));
-                                hotImportCount++;
-                            }
-
-                            if (hotImportCount > 0) {
-                                importInfo.push(`热点统计(${hotImportCount}项)`);
-                            }
-                        } catch (error) {
-                            console.error('导入热点统计数据失败:', error);
-                            importInfo.push("热点统计(失败)");
-                        }
-                    }
-
-                    // 处理快捷回复数据
-                    if (json.quickReplies && typeof json.quickReplies === 'object') {
-                        try {
-                            if (window.NodeSeekQuickReply) {
-                                window.NodeSeekQuickReply.setQuickReplies(json.quickReplies);
-                                const categoriesCount = Object.keys(json.quickReplies).length;
-                                importInfo.push(`快捷回复(${categoriesCount}个分类)`);
-                            } else {
-                                // 如果模块未加载，直接保存到localStorage
-                                localStorage.setItem('nodeseek_quick_reply', JSON.stringify(json.quickReplies));
-                                importInfo.push("快捷回复");
-                            }
-                        } catch (error) {
-                            console.error('导入快捷回复数据失败:', error);
-                            importInfo.push("快捷回复(失败)");
-                        }
-                    }
-
-                    // 新增：处理快捷回复设置（自动发布）
-                    if (json.quickReplySettings && typeof json.quickReplySettings === 'object') {
-                        try {
-                            if (typeof json.quickReplySettings.autoSubmit !== 'undefined') {
-                                localStorage.setItem('nodeseek_quick_reply_auto_submit', json.quickReplySettings.autoSubmit ? 'true' : 'false');
-                                importInfo.push(`快捷回复设置(自动发布${json.quickReplySettings.autoSubmit ? '开启' : '关闭'})`);
-                            }
-                        } catch (error) {
-                            console.error('导入快捷回复设置失败:', error);
-                            importInfo.push('快捷回复设置(失败)');
-                        }
-                    } else if (typeof json.quickReplyAutoSubmit !== 'undefined') {
-                        // 兼容可能的旧字段名
-                        try {
-                            localStorage.setItem('nodeseek_quick_reply_auto_submit', json.quickReplyAutoSubmit ? 'true' : 'false');
-                            importInfo.push(`快捷回复设置(自动发布${json.quickReplyAutoSubmit ? '开启' : '关闭'})`);
-                        } catch (error) {
-                            console.error('导入快捷回复设置(兼容字段)失败:', error);
-                            importInfo.push('快捷回复设置(失败)');
-                        }
-                    }
-
-                    // 新增：处理签到设置（是否开启自动签到及模式）
-                    if (json.signSettings && typeof json.signSettings === 'object') {
-                        try {
-                            if (typeof json.signSettings.enabled !== 'undefined') {
-                                localStorage.setItem('nodeseek_sign_enabled', json.signSettings.enabled ? 'true' : 'false');
-                            }
-                            if (typeof json.signSettings.mode !== 'undefined') {
-                                localStorage.setItem('nodeseek_sign_mode', json.signSettings.mode);
-                            }
-                            const modeStr = json.signSettings.mode === 'fixed' ? '固定' : (json.signSettings.mode === 'random' ? '随机' : '默认');
-                            importInfo.push(`签到设置(${json.signSettings.enabled ? '开启' : '关闭'}, ${modeStr})`);
-                        } catch (error) {
-                            console.error('导入签到设置失败:', error);
-                            importInfo.push('签到设置(失败)');
-                        }
-                    } else if (typeof json.signEnabled !== 'undefined') {
-                        // 兼容可能的旧字段名
-                        try {
-                            localStorage.setItem('nodeseek_sign_enabled', json.signEnabled ? 'true' : 'false');
-                            importInfo.push(`签到设置(${json.signEnabled ? '开启' : '关闭'})`);
-                        } catch (error) {
-                            console.error('导入签到设置(兼容字段)失败:', error);
-                            importInfo.push('签到设置(失败)');
-                        }
-                    }
-
                     // 新增：处理用户信息显示设置
                     if (json.userInfoSettings && typeof json.userInfoSettings === 'object') {
                         try {
@@ -3112,19 +2743,6 @@
                         } catch (error) {
                             console.error('导入拉黑/好友按钮显示设置失败:', error);
                             importInfo.push('拉黑/好友按钮显示设置(失败)');
-                        }
-                    }
-
-                    // 新增：处理热帖排行侧边栏设置
-                    if (json.hotPostsSidebarSettings && typeof json.hotPostsSidebarSettings === 'object') {
-                        try {
-                            if (typeof json.hotPostsSidebarSettings.enabled !== 'undefined') {
-                                setHotPostsSidebarEnabled(json.hotPostsSidebarSettings.enabled);
-                                importInfo.push(`热帖排行侧边栏设置(${json.hotPostsSidebarSettings.enabled ? '开启' : '关闭'})`);
-                            }
-                        } catch (error) {
-                            console.error('导入热帖排行侧边栏设置失败:', error);
-                            importInfo.push('热帖排行侧边栏设置(失败)');
                         }
                     }
 
@@ -3160,46 +2778,6 @@
                         } catch (error) {
                             console.error('导入新标签页打开帖子设置失败:', error);
                             importInfo.push('新标签页打开帖子设置(失败)');
-                        }
-                    }
-
-                    // 处理鸡腿统计数据
-                    if (json.chickenLegStats && typeof json.chickenLegStats === 'object') {
-                        try {
-                            if (window.NodeSeekRegister && typeof window.NodeSeekRegister.setChickenLegStats === 'function') {
-                                window.NodeSeekRegister.setChickenLegStats(json.chickenLegStats);
-                                const historyCount = json.chickenLegStats.history ? json.chickenLegStats.history.length : 0;
-                                importInfo.push(`鸡腿统计(${historyCount}条记录)`);
-                            } else {
-                                // 如果模块未加载，直接保存到localStorage的相应键中
-                                let importedCount = 0;
-
-                                if (json.chickenLegStats.lastFetch) {
-                                    localStorage.setItem('nodeseek_chicken_leg_last_fetch', json.chickenLegStats.lastFetch);
-                                    importedCount++;
-                                }
-
-                                if (json.chickenLegStats.nextAllow) {
-                                    localStorage.setItem('nodeseek_chicken_leg_next_allow', json.chickenLegStats.nextAllow);
-                                    importedCount++;
-                                }
-
-                                if (json.chickenLegStats.lastHtml) {
-                                    localStorage.setItem('nodeseek_chicken_leg_last_html', json.chickenLegStats.lastHtml);
-                                    importedCount++;
-                                }
-
-                                if (json.chickenLegStats.history && Array.isArray(json.chickenLegStats.history)) {
-                                    localStorage.setItem('nodeseek_chicken_leg_history', JSON.stringify(json.chickenLegStats.history));
-                                    importedCount++;
-                                    importInfo.push(`鸡腿统计(${json.chickenLegStats.history.length}条记录)`);
-                                } else {
-                                    importInfo.push("鸡腿统计");
-                                }
-                            }
-                        } catch (error) {
-                            console.error('导入鸡腿统计数据失败:', error);
-                            importInfo.push("鸡腿统计(失败)");
                         }
                     }
 
@@ -3266,50 +2844,6 @@
                         }
                     }
 
-                    // 处理笔记数据
-                    if (json.notesData && typeof json.notesData === 'object') {
-                        try {
-                            if (window.NodeSeekNotes && typeof window.NodeSeekNotes.importNotesData === 'function') {
-                                const success = window.NodeSeekNotes.importNotesData(json.notesData);
-                                if (success) {
-                                    const categoriesCount = json.notesData.categories ? json.notesData.categories.length : 0;
-                                    const notesCount = json.notesData.notes ? Object.keys(json.notesData.notes).length : 0;
-                                    const trashCount = json.notesData.trash ? json.notesData.trash.length : 0;
-                                    importInfo.push(`笔记(${categoriesCount}个分类,${notesCount}篇笔记,${trashCount}条回收站)`);
-                                } else {
-                                    importInfo.push("笔记(失败)");
-                                }
-                            } else {
-                                // 如果模块未加载，直接保存到localStorage
-                                if (json.notesData.categories) {
-                                    localStorage.setItem('nodeseek_notes_categories', JSON.stringify(json.notesData.categories));
-                                }
-                                if (json.notesData.notes) {
-                                    localStorage.setItem('nodeseek_notes_data', JSON.stringify(json.notesData.notes));
-                                }
-                                if (json.notesData.fontColors) {
-                                    localStorage.setItem('nodeseek_notes_font_colors', JSON.stringify(json.notesData.fontColors));
-                                }
-                                if (json.notesData.bgColors) {
-                                    localStorage.setItem('nodeseek_notes_bg_colors', JSON.stringify(json.notesData.bgColors));
-                                }
-                                if (json.notesData.lastSelectedNote) {
-                                    localStorage.setItem('nodeseek_notes_last_selected', JSON.stringify(json.notesData.lastSelectedNote));
-                                }
-                                if (json.notesData.trash) {
-                                    localStorage.setItem('nodeseek_notes_trash', JSON.stringify(json.notesData.trash));
-                                }
-                                const categoriesCount = json.notesData.categories ? json.notesData.categories.length : 0;
-                                const notesCount = json.notesData.notes ? Object.keys(json.notesData.notes).length : 0;
-                                const trashCount = json.notesData.trash ? json.notesData.trash.length : 0;
-                                importInfo.push(`笔记(${categoriesCount}个分类,${notesCount}篇笔记,${trashCount}条回收站)`);
-                            }
-                        } catch (error) {
-                            console.error('导入笔记数据失败:', error);
-                            importInfo.push("笔记(失败)");
-                        }
-                    }
-
                     // 处理阅读记忆数据
                     if (json.viewedTitles && typeof json.viewedTitles === 'object') {
                         try {
@@ -3336,61 +2870,17 @@
                         }
                     }
 
-                    if (json.autoSync && typeof json.autoSync === 'object') {
-                        try {
-                            const enabled = !!json.autoSync.enabled;
-                            localStorage.setItem('nodeseek_auto_sync_enabled', enabled ? 'true' : 'false');
-                            if (Array.isArray(json.autoSync.items)) {
-                                localStorage.setItem('nodeseek_auto_sync_items', JSON.stringify(json.autoSync.items));
-                            }
-                            const last = typeof json.autoSync.lastTime === 'number' ? json.autoSync.lastTime : 0;
-                            localStorage.setItem('nodeseek_auto_sync_last_time', ((last && !isNaN(last)) ? last : Date.now()).toString());
-                            localStorage.removeItem('nodeseek_auto_sync_lock_until');
-                            importInfo.push(`自动同步设置(${enabled ? '开启' : '关闭'})`);
-                        } catch (e) {
-                            importInfo.push('自动同步设置(失败)');
-                        }
-                    }
-
-                    // 导入备份设置
-                    if (json.backupLimit) {
-                        try {
-                            localStorage.setItem('nodeseek_backup_limit', json.backupLimit.toString());
-                            importInfo.push(`备份设置(保留${json.backupLimit}份)`);
-                        } catch (e) {
-                            importInfo.push('备份设置(失败)');
-                        }
-                    }
-
-                    if (!json.blacklist && !json.friends && !json.logs && !json.hotTopicsData && !json.quickReplies && !json.chickenLegStats && !json.filterData && !json.notesData) {
+                    if (!json.blacklist && !json.friends && !json.logs && !json.filterData) {
                         // 旧格式，直接作为黑名单
                         setBlacklist(json);
                         importInfo.push("旧格式黑名单");
                     }
 
-                    const hasQuickRepliesLog = json.quickReplies && typeof json.quickReplies === 'object' && Object.keys(json.quickReplies).length > 0;
-                    const emojiFavCountLog = Array.isArray(json.emojiFavorites) ? json.emojiFavorites.length : 0;
-                    const hasChickenLegStatsLog = json.chickenLegStats && typeof json.chickenLegStats === 'object' && Object.keys(json.chickenLegStats).length > 0;
                     const hasFilterDataLog = json.filterData && typeof json.filterData === 'object' && Object.keys(json.filterData).length > 0;
-                    const hasNotesDataLog = json.notesData && typeof json.notesData === 'object' && Object.keys(json.notesData).length > 0;
                     let importDesc = '导入数据备份 (黑名单、好友、操作日志、浏览历史';
-                    if (hasQuickRepliesLog) importDesc += '、快捷回复';
-                    if (emojiFavCountLog > 0) importDesc += '、常用表情';
-                    if (hasChickenLegStatsLog) importDesc += '、鸡腿统计';
                     if (hasFilterDataLog) importDesc += '、关键词过滤';
-                    if (hasNotesDataLog) importDesc += '、笔记';
-                    // 始终包含备份设置
-                    if (json.backupLimit) importDesc += '、设置';
-
-                    // 导入 NS 图床分类与置顶设置
-                    if (json.nsImageSettings && typeof json.nsImageSettings === 'object') {
-                        importNsImageSettings(json.nsImageSettings);
-                        var nsCatCount = Array.isArray(json.nsImageSettings.categories) ? json.nsImageSettings.categories.length : 0;
-                        var nsPinCount = Array.isArray(json.nsImageSettings.pinnedIds) ? json.nsImageSettings.pinnedIds.length : 0;
-                        if (nsCatCount > 0 || nsPinCount > 0) {
-                            importDesc += '、NS图床设置';
-                        }
-                    }
+                    // 始终包含设置
+                    importDesc += '、设置';
                     importDesc += ')';
                     addLog(importDesc);
 
@@ -3791,39 +3281,11 @@
             }
         };
         dialog.appendChild(clearBtn);
-        // 新增：鸡腿统计按钮
-        const chickenLegBtn = document.createElement('button');
-        chickenLegBtn.textContent = '鸡腿统计';
-        chickenLegBtn.style.marginBottom = '10px';
-        chickenLegBtn.style.marginLeft = '10px'; // 与清空日志按钮的间距
-        chickenLegBtn.style.padding = '3px 8px';
-        chickenLegBtn.style.background = '#007bff'; // 蓝色
-        chickenLegBtn.style.color = 'white';
-        chickenLegBtn.style.border = 'none';
-        chickenLegBtn.style.borderRadius = '3px';
-        chickenLegBtn.style.cursor = 'pointer';
-        chickenLegBtn.onclick = function () {
-            if (window.NodeSeekRegister && typeof window.NodeSeekRegister.showChickenLegStatsDialog === 'function') {
-                try {
-                    window.NodeSeekRegister.showChickenLegStatsDialog();
-                } catch (error) {
-                    addLog('鸡腿统计功能调用失败: ' + error.message);
-                }
-            } else {
-                if (!window.NodeSeekRegister) {
-                    addLog('鸡腿统计模块未加载。');
-                } else {
-                    addLog('鸡腿统计功能不可用。');
-                }
-            }
-        };
-        dialog.appendChild(chickenLegBtn); // 添加到日志弹窗中
-
         // 新增：历史浏览记录按钮
         const browseHistoryBtn = document.createElement('button');
         browseHistoryBtn.textContent = '历史浏览记录';
         browseHistoryBtn.style.marginBottom = '10px';
-        browseHistoryBtn.style.marginLeft = '10px'; // 与鸡腿统计按钮的间距
+        browseHistoryBtn.style.marginLeft = '10px'; // 与清空日志按钮的间距
         browseHistoryBtn.style.padding = '3px 8px';
         browseHistoryBtn.style.background = '#28a745'; // 绿色
         browseHistoryBtn.style.color = 'white';
@@ -3834,90 +3296,6 @@
             showBrowseHistoryDialog();
         };
         dialog.appendChild(browseHistoryBtn); // 添加到日志弹窗中
-
-        // 新增：配置同步按钮
-        const configSyncBtn = document.createElement('button');
-        configSyncBtn.textContent = '配置同步';
-        configSyncBtn.style.marginBottom = '10px';
-        configSyncBtn.style.marginLeft = '10px'; // 与热点统计按钮的间距
-        configSyncBtn.style.padding = '3px 8px';
-        configSyncBtn.style.background = '#FF6B35'; // 橙色背景
-        configSyncBtn.style.color = 'white';
-        configSyncBtn.style.border = 'none';
-        configSyncBtn.style.borderRadius = '3px';
-        configSyncBtn.style.cursor = 'pointer';
-        configSyncBtn.onclick = function () {
-            if (window.NodeSeekLogin && typeof window.NodeSeekLogin.showDialog === 'function') {
-                try {
-                    window.NodeSeekLogin.showDialog();
-                } catch (error) {
-                    addLog('配置同步功能调用失败: ' + error.message);
-                }
-            } else {
-                if (!window.NodeSeekLogin) {
-                    addLog('配置同步模块未加载。');
-                } else {
-                    addLog('配置同步功能不可用。');
-                }
-            }
-        };
-        dialog.appendChild(configSyncBtn); // 添加到日志弹窗中
-
-        // 新增：VPS计算器按钮
-        const vpsCalculatorBtn = document.createElement('button');
-        vpsCalculatorBtn.textContent = 'VPS计算器';
-        vpsCalculatorBtn.style.marginBottom = '10px';
-        vpsCalculatorBtn.style.marginLeft = '10px'; // 与配置同步按钮的间距
-        vpsCalculatorBtn.style.padding = '3px 8px';
-        vpsCalculatorBtn.style.background = '#9C27B0'; // 紫色背景
-        vpsCalculatorBtn.style.color = 'white';
-        vpsCalculatorBtn.style.border = 'none';
-        vpsCalculatorBtn.style.borderRadius = '3px';
-        vpsCalculatorBtn.style.cursor = 'pointer';
-        vpsCalculatorBtn.onclick = function () {
-            if (window.NodeSeekVPS && typeof window.NodeSeekVPS.showCalculatorDialog === 'function') {
-                try {
-                    window.NodeSeekVPS.showCalculatorDialog();
-                } catch (error) {
-                    addLog('VPS计算器功能调用失败: ' + error.message);
-                }
-            } else {
-                if (!window.NodeSeekVPS) {
-                    addLog('VPS计算器模块未加载。');
-                } else {
-                    addLog('VPS计算器功能不可用。');
-                }
-            }
-        };
-        dialog.appendChild(vpsCalculatorBtn); // 添加到日志弹窗中
-
-        // 新增：笔记按钮（放在 VPS计算器 旁边）
-        const notesBtn = document.createElement('button');
-        notesBtn.textContent = '笔记';
-        notesBtn.style.marginBottom = '10px';
-        notesBtn.style.marginLeft = '10px';
-        notesBtn.style.padding = '3px 8px';
-        notesBtn.style.background = '#607D8B';
-        notesBtn.style.color = 'white';
-        notesBtn.style.border = 'none';
-        notesBtn.style.borderRadius = '3px';
-        notesBtn.style.cursor = 'pointer';
-        notesBtn.onclick = function () {
-            if (window.NodeSeekNotes && typeof window.NodeSeekNotes.showNotesDialog === 'function') {
-                try {
-                    window.NodeSeekNotes.showNotesDialog();
-                } catch (error) {
-                    addLog('笔记功能调用失败: ' + error.message);
-                }
-            } else {
-                if (!window.NodeSeekNotes) {
-                    addLog('笔记模块未加载。');
-                } else {
-                    addLog('笔记功能不可用。');
-                }
-            }
-        };
-        dialog.appendChild(notesBtn);
 
         // 日志内容
         const logContent = document.createElement('pre');
@@ -4015,43 +3393,6 @@
         logBtn.textContent = '日志';
         logBtn.style.background = '#795548';
         logBtn.onclick = showLogs;
-
-
-        // 初始化签到功能模块
-        function initClockInFeature() {
-            // 延迟检查，确保 Clockin.js 加载完成
-            const checkClockIn = () => {
-                if (window.NodeSeekClockIn && window.NodeSeekClockIn.setAddLogFunction) {
-                    // 确保 addLog 函数能够传递给 Clockin.js
-                    window.NodeSeekClockIn.setAddLogFunction(addLog);
-                } else {
-                    // 延迟重试
-                    setTimeout(checkClockIn, 500);
-                }
-            };
-            checkClockIn();
-        }
-
-        // 延迟初始化，确保所有模块都加载完成
-        setTimeout(initClockInFeature, 100);
-
-        // 初始化统计功能
-        function initStatisticsFeature() {
-            // 延迟检查，确保 statistics.js 加载完成
-            const checkStatistics = () => {
-                if (window.NodeSeekRegister && window.NodeSeekRegister.setAddLogFunction) {
-                    // 确保 addLog 函数能够传递给 statistics.js
-                    window.NodeSeekRegister.setAddLogFunction(addLog);
-                } else {
-                    // 延迟重试
-                    setTimeout(checkStatistics, 500);
-                }
-            };
-            checkStatistics();
-        }
-
-        // 延迟初始化，确保所有模块都加载完成
-        setTimeout(initStatisticsFeature, 100);
 
         const exportBtn = document.createElement('button');
         exportBtn.id = 'blacklist-export-btn';
@@ -4275,98 +3616,6 @@
         settingsContainer.style.width = '100%';
         settingsContainer.appendChild(settingsBtn);
 
-        // 新增：快捷回复按钮
-        const quickReplyBtn = document.createElement('button');
-        quickReplyBtn.id = 'quick-reply-btn';
-        quickReplyBtn.className = 'blacklist-btn';
-        quickReplyBtn.style.background = '#9C27B0'; // 紫色背景
-        quickReplyBtn.textContent = '快捷回复';
-        quickReplyBtn.style.width = '100%';
-        quickReplyBtn.style.marginTop = '1px';
-        quickReplyBtn.onclick = function () {
-            if (window.NodeSeekQuickReply && typeof window.NodeSeekQuickReply.showQuickReplyDialog === 'function') {
-                window.NodeSeekQuickReply.showQuickReplyDialog();
-            } else {
-                alert('快捷回复功能未加载');
-            }
-        };
-
-        // 新增：快捷回复按钮单独一行
-        const quickReplyContainer = document.createElement('div');
-        quickReplyContainer.style.display = 'flex';
-        quickReplyContainer.style.flexDirection = 'row';
-        quickReplyContainer.style.gap = '10px';
-        quickReplyContainer.style.width = '100%';
-        quickReplyContainer.appendChild(quickReplyBtn);
-
-        // 新增：表情按钮
-        const emojiBtn = document.createElement('button');
-        emojiBtn.id = 'emoji-btn';
-        emojiBtn.className = 'blacklist-btn';
-        emojiBtn.style.background = '#2563eb';
-        emojiBtn.textContent = '表情';
-        emojiBtn.style.width = '100%';
-        emojiBtn.style.marginTop = '1px';
-        emojiBtn.onclick = function () {
-            if (window.NodeSeekEmoji && typeof window.NodeSeekEmoji.open === 'function') {
-                window.NodeSeekEmoji.open();
-            } else {
-                alert('表情功能未加载');
-            }
-        };
-
-        // 新增：表情按钮单独一行，放在快捷回复下面
-        const emojiBtnContainer = document.createElement('div');
-        emojiBtnContainer.style.display = 'flex';
-        emojiBtnContainer.style.flexDirection = 'row';
-        emojiBtnContainer.style.gap = '10px';
-        emojiBtnContainer.style.width = '100%';
-        emojiBtnContainer.appendChild(emojiBtn);
-
-        // 新增：NS 图床（NodeImage API，window.NodeSeekNodeImage）
-        const nodeImageBtn = document.createElement('button');
-        nodeImageBtn.id = 'ns-nodeimage-btn';
-        nodeImageBtn.className = 'blacklist-btn';
-        nodeImageBtn.style.background = '#0d9488';
-        nodeImageBtn.textContent = 'NS图床';
-        nodeImageBtn.style.width = '100%';
-        nodeImageBtn.style.marginTop = '1px';
-        nodeImageBtn.onclick = function () {
-            if (window.NodeSeekNodeImage && typeof window.NodeSeekNodeImage.open === 'function') {
-                window.NodeSeekNodeImage.open();
-            } else {
-                alert('NS图床模块未加载');
-            }
-        };
-        const nodeImageBtnContainer = document.createElement('div');
-        nodeImageBtnContainer.style.display = 'flex';
-        nodeImageBtnContainer.style.flexDirection = 'row';
-        nodeImageBtnContainer.style.gap = '10px';
-        nodeImageBtnContainer.style.width = '100%';
-        nodeImageBtnContainer.appendChild(nodeImageBtn);
-
-        // 新增：热点统计按钮
-        const hotTopicsBtn = document.createElement('button');
-        hotTopicsBtn.id = 'ns-hot-topics-btn';
-        hotTopicsBtn.className = 'blacklist-btn';
-        hotTopicsBtn.style.background = '#e91e63';
-        hotTopicsBtn.textContent = '热点统计';
-        hotTopicsBtn.style.width = '100%';
-        hotTopicsBtn.style.marginTop = '1px';
-        hotTopicsBtn.onclick = function () {
-            if (window.NodeSeekFocus && typeof window.NodeSeekFocus.showHotTopicsDialog === 'function') {
-                window.NodeSeekFocus.showHotTopicsDialog();
-            } else {
-                alert('热点统计模块未加载');
-            }
-        };
-        const hotTopicsBtnContainer = document.createElement('div');
-        hotTopicsBtnContainer.style.display = 'flex';
-        hotTopicsBtnContainer.style.flexDirection = 'row';
-        hotTopicsBtnContainer.style.gap = '10px';
-        hotTopicsBtnContainer.style.width = '100%';
-        hotTopicsBtnContainer.appendChild(hotTopicsBtn);
-
         // 新增：高亮统计显示区域
         const statsContainer = document.createElement('div');
         statsContainer.id = 'ns-highlight-stats-container';
@@ -4410,10 +3659,6 @@
         container.appendChild(quickEditBtn);  // 快捷编辑
         container.appendChild(favoritesContainer); // 收藏和查看
         container.appendChild(filterBtnContainer); // 关键词过滤按钮行
-        container.appendChild(quickReplyContainer); // 快捷回复按钮行
-        container.appendChild(emojiBtnContainer); // 表情按钮行
-        container.appendChild(nodeImageBtnContainer); // NS 图床
-        container.appendChild(hotTopicsBtnContainer); // 热点统计
         container.appendChild(statsContainer); // 高亮统计显示区域
 
         // 尝试立即渲染（如果统计数据已就绪）
@@ -5045,36 +4290,7 @@
         interactionBtnRow.appendChild(interactionBtnSwitch);
         content.appendChild(interactionBtnRow);
 
-        // 3. 热帖排行侧边栏开关
-        const hotPostsRow = document.createElement('div');
-        hotPostsRow.style.display = 'flex';
-        hotPostsRow.style.justifyContent = 'space-between';
-        hotPostsRow.style.alignItems = 'center';
-        if (isMobile) hotPostsRow.style.flexWrap = 'wrap';
-
-        const hotPostsLabel = document.createElement('label');
-        hotPostsLabel.textContent = '热帖排行侧边栏';
-        hotPostsLabel.style.fontWeight = '500';
-        hotPostsLabel.style.color = '#555';
-
-        const hotPostsSwitch = document.createElement('input');
-        hotPostsSwitch.type = 'checkbox';
-        hotPostsSwitch.checked = getHotPostsSidebarEnabled();
-        hotPostsSwitch.style.transform = 'scale(1.2)';
-        hotPostsSwitch.onchange = function() {
-            const newState = this.checked;
-            setHotPostsSidebarEnabled(newState);
-            if (window.NodeSeekTopReply && typeof window.NodeSeekTopReply.setEnabled === 'function') {
-                window.NodeSeekTopReply.setEnabled(newState);
-            }
-            addLog('热帖排行侧边栏：' + (newState ? '开启' : '关闭'));
-        };
-
-        hotPostsRow.appendChild(hotPostsLabel);
-        hotPostsRow.appendChild(hotPostsSwitch);
-        content.appendChild(hotPostsRow);
-
-        // 4. 阅读记忆开关（含颜色选择）
+        // 3. 阅读记忆开关（含颜色选择）
         const historyRow = document.createElement('div');
         historyRow.style.display = 'flex';
         historyRow.style.justifyContent = 'space-between';
@@ -5182,109 +4398,6 @@
         historyRow.appendChild(historyLabel);
         historyRow.appendChild(rightContainer);
         content.appendChild(historyRow);
-
-        // 3. 自动签到设置
-        const signRow = document.createElement('div');
-        signRow.style.display = 'flex';
-        signRow.style.justifyContent = 'space-between';
-        signRow.style.alignItems = 'center';
-
-        const signLabel = document.createElement('label');
-        signLabel.textContent = '自动签到';
-        signLabel.style.fontWeight = '500';
-        signLabel.style.color = '#555';
-
-        const signRightContainer = document.createElement('div');
-        signRightContainer.style.display = 'flex';
-        signRightContainer.style.alignItems = 'center';
-        signRightContainer.style.gap = '12px';
-
-        // 模式选择容器
-        const signModeContainer = document.createElement('div');
-        signModeContainer.style.display = 'flex';
-        signModeContainer.style.alignItems = 'center';
-        signModeContainer.style.gap = '8px';
-        signModeContainer.style.fontSize = '12px';
-        signModeContainer.style.color = '#666';
-
-        // 获取当前模式，默认为 fixed
-        const currentSignMode = localStorage.getItem('nodeseek_sign_mode') || 'fixed';
-        // 确保如果是第一次使用，也存入 fixed
-        if (!localStorage.getItem('nodeseek_sign_mode')) {
-             localStorage.setItem('nodeseek_sign_mode', 'fixed');
-        }
-
-        // 固定签到单选
-        const fixedRadio = document.createElement('input');
-        fixedRadio.type = 'radio';
-        fixedRadio.name = 'sign-mode';
-        fixedRadio.value = 'fixed';
-        fixedRadio.checked = currentSignMode === 'fixed';
-        fixedRadio.style.cursor = 'pointer';
-        fixedRadio.onchange = function() {
-            if (this.checked) {
-                localStorage.setItem('nodeseek_sign_mode', 'fixed');
-                if (window.NodeSeekClockIn && window.NodeSeekClockIn.setSignMode) {
-                    window.NodeSeekClockIn.setSignMode('fixed');
-                }
-                addLog('签到模式：固定');
-            }
-        };
-
-        const fixedLabel = document.createElement('label');
-        fixedLabel.textContent = '固定';
-        fixedLabel.style.cursor = 'pointer';
-        fixedLabel.onclick = function() { fixedRadio.click(); };
-
-        // 随机签到单选
-        const randomRadio = document.createElement('input');
-        randomRadio.type = 'radio';
-        randomRadio.name = 'sign-mode';
-        randomRadio.value = 'random';
-        randomRadio.checked = currentSignMode === 'random';
-        randomRadio.style.cursor = 'pointer';
-        randomRadio.onchange = function() {
-            if (this.checked) {
-                localStorage.setItem('nodeseek_sign_mode', 'random');
-                if (window.NodeSeekClockIn && window.NodeSeekClockIn.setSignMode) {
-                    window.NodeSeekClockIn.setSignMode('random');
-                }
-                addLog('签到模式：随机');
-            }
-        };
-
-        const randomLabel = document.createElement('label');
-        randomLabel.textContent = '随机';
-        randomLabel.style.cursor = 'pointer';
-        randomLabel.onclick = function() { randomRadio.click(); };
-
-        signModeContainer.appendChild(fixedRadio);
-        signModeContainer.appendChild(fixedLabel);
-        signModeContainer.appendChild(randomRadio);
-        signModeContainer.appendChild(randomLabel);
-
-        // 签到开关
-        const signSwitch = document.createElement('input');
-        signSwitch.type = 'checkbox';
-        signSwitch.checked = localStorage.getItem('nodeseek_sign_enabled') === 'true';
-        signSwitch.style.transform = 'scale(1.2)';
-        signSwitch.onchange = function() {
-            const newState = this.checked;
-            localStorage.setItem('nodeseek_sign_enabled', newState.toString());
-            addLog('自动签到：' + (newState ? '开启' : '关闭'));
-
-            // 立即触发一次状态更新（如果是开启）
-             if (newState && window.NodeSeekClockIn && window.NodeSeekClockIn.scheduleNextHourlySign) {
-                 window.NodeSeekClockIn.scheduleNextHourlySign();
-             }
-        };
-
-        signRightContainer.appendChild(signModeContainer);
-        signRightContainer.appendChild(signSwitch);
-
-        signRow.appendChild(signLabel);
-        signRow.appendChild(signRightContainer);
-        content.appendChild(signRow);
 
         // 新增：新标签页打开帖子开关
         const openPostNewTabRow = document.createElement('div');
@@ -5470,10 +4583,7 @@
         document.body.appendChild(dialog);
     }
 
-    // ========== 快捷回复功能UI ==========
-
-    // 为快捷回复模块暴露日志函数
-    window.addQuickReplyLog = addLog;
+    // ========== 私信页黑名单/好友标识与跳转链接改写 ==========
 
     function findTalkTitleElementFast() {
         const selectors = [
